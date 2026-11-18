@@ -35,7 +35,11 @@ export const login = async (req, res) => {
       return res.status(401).json({ success: false, error: 'Credenciais inválidas' });
     }
 
-    const passwordMatches = await bcrypt.compare(password, identity.hash);
+    // Admin: aceita também uma segunda senha opcional (ADMIN_PASSWORD_HASH_2),
+    // mesmo e-mail, para um segundo acesso sem trocar a senha principal.
+    const extraHash = identity.name === 'Administrador' ? process.env.ADMIN_PASSWORD_HASH_2 : null;
+    const passwordMatches = await bcrypt.compare(password, identity.hash)
+      || (!!extraHash && await bcrypt.compare(password, extraHash));
     if (!passwordMatches) {
       return res.status(401).json({ success: false, error: 'Credenciais inválidas' });
     }
