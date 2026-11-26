@@ -32,6 +32,7 @@ import whatsappGroupsRoutes from './routes/whatsappGroupsRoutes.js';
 import landingRoutes from './routes/landingRoutes.js';
 import telegramOutputChannelsRoutes from './routes/telegramOutputChannelsRoutes.js';
 import waDisparoRoutes from './routes/waDisparoRoutes.js';
+import canaisPageRoutes from './routes/canaisPageRoutes.js';
 
 // Para obter __dirname em ES modules
 const __filename = fileURLToPath(import.meta.url);
@@ -149,6 +150,7 @@ app.use('/api/admin/pipeline', pipelineRoutes);  // Pipeline geekpromo-auto (adm
 app.use('/api/admin/telegram-groups', telegramGroupsRoutes); // Grupos monitorados pelo listener MTProto
 app.use('/api/admin/whatsapp-groups', whatsappGroupsRoutes); // Grupos e canais do WhatsApp (geekauto-whatsapp)
 app.use('/api/admin/landing', landingRoutes); // Landing Page /geek-grupo: grupos de destino e rotação (geekauto-whatsapp)
+app.use('/api/canais-page', canaisPageRoutes); // Gerenciador e dados públicos da página /canais
 app.use('/api/admin/telegram-output-channels', telegramOutputChannelsRoutes); // Grupos afiliados (canais de saída por categoria)
 app.use('/api', waDisparoRoutes); // WhatsApp Disparo: /api/admin/wa-disparo/* (admin) e /api/wa-disparo/agent/sync (agente)
 app.use('/api/short-links', shortLinkRoutes); // Encurtador da raiz (geekpromo.com.br/{code})
