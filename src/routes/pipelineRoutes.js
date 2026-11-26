@@ -8,6 +8,7 @@ import {
   getBlockFilters, setBlockFilters,
   getMessageFlow, getMessageImage,
   getMessageTemplates, setMessageTemplates, previewMessageTemplate,
+  getMessageInstructions, setMessageInstructions,
 } from '../controllers/pipelineController.js';
 
 const router = Router();
@@ -39,5 +40,9 @@ router.get('/message-image', getMessageImage);
 router.get('/message-templates', getMessageTemplates);
 router.put('/message-templates', setMessageTemplates);
 router.post('/message-templates/preview', previewMessageTemplate);
+
+// Toggle runtime das instruções de compra nas mensagens (Telegram / WhatsApp).
+router.get('/message-instructions', getMessageInstructions);
+router.put('/message-instructions', setMessageInstructions);
 
 export default router;

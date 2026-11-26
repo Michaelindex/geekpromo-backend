@@ -46,6 +46,8 @@ const P = {
   //   msgTemplates         → overrides do admin (lido pelo pipeline em runtime, cache por mtime)
   msgTemplatesDefaults: path.join(DATA_DIR, 'message-templates.defaults.json'),
   msgTemplates: path.join(DATA_DIR, 'message-templates.json'),
+  // Toggle runtime das instruções nas mensagens (Telegram / WhatsApp). Default: false / false.
+  msgInstructions: path.join(DATA_DIR, 'message-instructions.json'),
 };
 
 function safeReadJson(p, fallback) {
@@ -710,23 +712,28 @@ export const setMessageTemplates = (req, res) => {
 // Amostras representativas por tipo (valores fictícios) + ordem de montagem
 // do "Exemplo". Não replica a lógica condicional do pipeline — mostra um caso
 // típico (com preço e cupom) pra o admin ver como o texto fica.
+const DEFAULT_AMAZON_PRIME_URL = process.env.AMAZON_PRIME_URL || 'https://link.amazon/B06yy84dP';
+
 const PREVIEW = {
   product: {
-    order: ['titulo', 'preco', 'cupom', 'compra', 'rodape'],
+    order: ['titulo', 'preco', 'cupom', 'compra', 'instrucoes', 'amazon_prime', 'rodape'],
     values: {
       titulo: 'Fone Bluetooth JBL Tune 520BT',
       preco: 'De R$ 299,90 por apenas R$ 199,90',
       codigo: '<code>JBL10</code>',
       link: 'https://mercadolivre.com/sec/exemplo',
+      instrucoes: 'Resgate o cupom no anúncio · exclusivo membros Prime',
+      link_prime: DEFAULT_AMAZON_PRIME_URL,
     },
   },
   coupon: {
-    order: ['titulo', 'descricao', 'codigo_single', 'ative', 'rodape'],
+    order: ['titulo', 'descricao', 'codigo_single', 'ative', 'amazon_prime', 'rodape'],
     values: {
       titulo: 'Cupom Amazon — 15% OFF em Eletrônicos',
       descricao: 'Válido em produtos selecionados, limite de R$ 100.',
       codigo: '<code>AMZ15</code>',
       link: 'https://amazon.com.br/cupons/exemplo',
+      link_prime: DEFAULT_AMAZON_PRIME_URL,
     },
   },
   awin_product: {
@@ -768,10 +775,20 @@ export const previewMessageTemplate = (req, res) => {
     return res.status(400).json({ success: false, error: 'tipo de mensagem inválido' });
   }
   const overrides = safeReadJson(P.msgTemplates, {});
+  const instrCfg = safeReadJson(P.msgInstructions, {});
+  const effectivePrimeUrl = (typeof instrCfg?.prime_url === 'string' && /^https?:\/\//i.test(instrCfg.prime_url.trim()))
+    ? instrCfg.prime_url.trim()
+    : DEFAULT_AMAZON_PRIME_URL;
   const draft = (req.body?.templates && typeof req.body.templates === 'object') ? req.body.templates : null;
 
   const parts = [];
   for (const segKey of spec.order) {
+    if (type === 'product' && segKey === 'instrucoes' && instrCfg?.telegram !== true && req.body?.include_instructions !== true) {
+      continue;
+    }
+    if ((type === 'product' || type === 'coupon') && segKey === 'amazon_prime' && instrCfg?.prime_telegram !== true && req.body?.include_prime !== true) {
+      continue;
+    }
     const segSchema = tSchema.segments?.[segKey];
     if (!segSchema) continue;
     // Preferência: rascunho enviado → override salvo → default.
@@ -781,9 +798,66 @@ export const previewMessageTemplate = (req, res) => {
     const template = effectiveSegment(segSchema, chosen);
     // Só injeta as vars que o segmento declara.
     const values = {};
-    for (const v of segSchema.vars || []) values[v] = spec.values[v] ?? '';
+    for (const v of segSchema.vars || []) {
+      values[v] = v === 'link_prime' ? effectivePrimeUrl : (spec.values[v] ?? '');
+    }
     parts.push(renderSeg(template, values));
   }
   const text = parts.join('\n\n');
   return res.json({ success: true, data: { type, text } });
+};
+
+// GET /api/admin/pipeline/message-instructions
+// Estado do toggle runtime de instruções e Link Amazon Prime nas mensagens (Telegram e WhatsApp).
+// Ausência do arquivo = desligado nos dois canais (não altera o que já está no ar).
+export const getMessageInstructions = (req, res) => {
+  const cfg = safeReadJson(P.msgInstructions, {});
+  const rawUrl = typeof cfg?.prime_url === 'string' ? cfg.prime_url.trim() : '';
+  return res.json({
+    success: true,
+    data: {
+      telegram: cfg?.telegram === true,
+      whatsapp: cfg?.whatsapp === true,
+      prime_telegram: cfg?.prime_telegram === true,
+      prime_whatsapp: cfg?.prime_whatsapp === true,
+      prime_url: /^https?:\/\//i.test(rawUrl) ? rawUrl : DEFAULT_AMAZON_PRIME_URL,
+      updated_at: cfg?.updated_at || null,
+      updated_by: cfg?.updated_by || null,
+    },
+  });
+};
+
+// PUT /api/admin/pipeline/message-instructions
+// Body: { telegram?, whatsapp?, prime_telegram?, prime_whatsapp?, prime_url? }
+export const setMessageInstructions = (req, res) => {
+  const current = safeReadJson(P.msgInstructions, {});
+  let primeUrl = (typeof current?.prime_url === 'string' && /^https?:\/\//i.test(current.prime_url.trim()))
+    ? current.prime_url.trim()
+    : DEFAULT_AMAZON_PRIME_URL;
+  if (typeof req.body?.prime_url === 'string') {
+    const candidate = req.body.prime_url.trim();
+    if (!/^https?:\/\/\S+$/i.test(candidate) || candidate.length > 500) {
+      return res.status(400).json({ success: false, error: 'URL do Amazon Prime inválida (precisa começar com http:// ou https://).' });
+    }
+    primeUrl = candidate;
+  }
+  const next = {
+    telegram: typeof req.body?.telegram === 'boolean' ? req.body.telegram : current?.telegram === true,
+    whatsapp: typeof req.body?.whatsapp === 'boolean' ? req.body.whatsapp : current?.whatsapp === true,
+    prime_telegram: typeof req.body?.prime_telegram === 'boolean' ? req.body.prime_telegram : current?.prime_telegram === true,
+    prime_whatsapp: typeof req.body?.prime_whatsapp === 'boolean' ? req.body.prime_whatsapp : current?.prime_whatsapp === true,
+    prime_url: primeUrl,
+    updated_at: new Date().toISOString(),
+    updated_by: req.admin?.email || null,
+  };
+  try {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+    const tmp = P.msgInstructions + '.tmp';
+    fs.writeFileSync(tmp, JSON.stringify(next, null, 2));
+    fs.renameSync(tmp, P.msgInstructions);
+    console.log(`[PIPELINE] message-instructions salvo: tg=${next.telegram} wa=${next.whatsapp} prime_tg=${next.prime_telegram} prime_wa=${next.prime_whatsapp} por ${next.updated_by || 'admin'}`);
+    return res.json({ success: true, data: next });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message });
+  }
 };
