@@ -861,3 +861,65 @@ export const setMessageInstructions = (req, res) => {
     return res.status(500).json({ success: false, error: err.message });
   }
 };
+
+// ===========================================================================
+// POST URGENTE MANUAL (proxy autenticado → geekauto-pipeline 127.0.0.1:3013)
+// ===========================================================================
+const PIPELINE_MANUAL_URL = process.env.GEEKAUTO_PIPELINE_API_URL || 'http://127.0.0.1:3013';
+
+// POST /api/admin/pipeline/manual/process  { text }
+export const processManualUrgent = async (req, res) => {
+  const text = req.body?.text;
+  if (typeof text !== 'string' || text.trim().length < 10) {
+    return res.status(400).json({ success: false, error: 'Cole uma mensagem válida (mínimo 10 caracteres).' });
+  }
+  if (Buffer.byteLength(text, 'utf8') > 8192) {
+    return res.status(400).json({ success: false, error: 'Mensagem muito longa (máximo 8 KB).' });
+  }
+  try {
+    const upstream = await fetch(`${PIPELINE_MANUAL_URL}/manual/process`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-admin-email': req.admin?.email || 'admin',
+      },
+      body: JSON.stringify({ text }),
+      signal: AbortSignal.timeout(60_000),
+    });
+    const json = await upstream.json().catch(() => null);
+    return res.status(upstream.status).json(json || { success: false, error: 'Sem resposta do processador.' });
+  } catch (err) {
+    console.error('[PIPELINE] erro em manual/process:', err.message);
+    return res.status(502).json({ success: false, error: 'Serviço do pipeline indisponível no momento.' });
+  }
+};
+
+// POST /api/admin/pipeline/manual/publish  { draftId, edited?, customText? }
+export const publishManualUrgent = async (req, res) => {
+  const { draftId, edited, customText } = req.body || {};
+  if (typeof draftId !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(draftId)) {
+    return res.status(400).json({ success: false, error: 'Rascunho inválido. Processe a mensagem novamente.' });
+  }
+  if (edited === true && (typeof customText !== 'string' || !customText.trim() || customText.length > 4000)) {
+    return res.status(400).json({ success: false, error: 'Texto editado inválido (1 a 4000 caracteres).' });
+  }
+  try {
+    const upstream = await fetch(`${PIPELINE_MANUAL_URL}/manual/publish`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-admin-email': req.admin?.email || 'admin',
+      },
+      body: JSON.stringify({ draftId, edited: edited === true, customText: edited === true ? customText : null }),
+      signal: AbortSignal.timeout(15_000),
+    });
+    const json = await upstream.json().catch(() => null);
+    if (upstream.ok && json?.success) {
+      console.log(`[PIPELINE] POST URGENTE enfileirado (${json?.data?.messageId}) por ${req.admin?.email || 'admin'}`);
+    }
+    return res.status(upstream.status).json(json || { success: false, error: 'Sem resposta do processador.' });
+  } catch (err) {
+    console.error('[PIPELINE] erro em manual/publish:', err.message);
+    return res.status(502).json({ success: false, error: 'Serviço do pipeline indisponível no momento.' });
+  }
+};
