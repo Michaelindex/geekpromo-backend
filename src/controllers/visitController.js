@@ -7,6 +7,38 @@ const COOKIE_NAME = process.env.VISITOR_COOKIE_NAME || 'gluid';
 const COOKIE_MAX_DAYS = parseInt(process.env.VISITOR_COOKIE_MAX_DAYS || '365');
 const HASH_SECRET = process.env.VISITOR_HASH_SECRET || 'change-this-secret-in-production';
 
+// Regex linear (sem backtracking aninhado) para identificar bots/crawlers/headless
+const VISIT_BOT_UA_RE = /(bot|crawler|spider|crawling|slurp|mediapartners|adsbot|apis-google|googleother|google-inspectiontool|storebot|bingpreview|duckduck|yandex|baiduspider|sogou|exabot|facebot|facebookexternalhit|meta-externalagent|meta-externalfetcher|whatsapp|telegram|discordbot|slackbot|linkedinbot|twitterbot|pinterest|applebot|bytespider|petalbot|ahrefs|semrush|mj12bot|dotbot|screaming frog|gptbot|oai-searchbot|chatgpt-user|claudebot|anthropic-ai|perplexitybot|ccbot|amazonbot|headlesschrome|phantomjs|playwright|puppeteer|selenium|lighthouse|pagespeed|gtmetrix|pingdom|uptimerobot|curl\/|wget\/|python-requests|httpclient|axios\/|go-http-client|scrapy)/i;
+
+// Remove quebras de linha e caracteres de controle para evitar log injection
+function sanitizeLogValue(value, maxLen = 200) {
+  return String(value ?? '')
+    .replace(/[\r\n\t\x00-\x1f\x7f]/g, ' ')
+    .trim()
+    .slice(0, maxLen) || '-';
+}
+
+function getClientIp(req) {
+  const cfIp = req.get('cf-connecting-ip');
+  if (cfIp) return sanitizeLogValue(cfIp, 64);
+  const socketHeader = req.get('x-client-socket-ip');
+  if (socketHeader) return sanitizeLogValue(socketHeader, 64);
+  const realIp = req.get('x-real-ip');
+  if (realIp) return sanitizeLogValue(realIp, 64);
+  const raw = (req.socket?.remoteAddress || '').replace(/^::ffff:/, '');
+  return sanitizeLogValue(raw, 64);
+}
+
+function isAdminReferer(referer) {
+  if (!referer) return false;
+  try {
+    const parsed = new URL(referer);
+    return parsed.pathname === '/admin' || parsed.pathname.startsWith('/admin/');
+  } catch {
+    return false;
+  }
+}
+
 /**
  * POST /api/visit
  * Registra uma visita única por dia
@@ -14,6 +46,25 @@ const HASH_SECRET = process.env.VISITOR_HASH_SECRET || 'change-this-secret-in-pr
  */
 export const registerVisit = async (req, res, next) => {
   try {
+    const rawUa = req.get('User-Agent') || '';
+    const rawReferer = req.get('Referer') || '';
+    const clientIp = getClientIp(req);
+    const cfCountry = sanitizeLogValue(req.get('cf-ipcountry'), 8);
+    const safeUa = sanitizeLogValue(rawUa, 180);
+    const safeReferer = sanitizeLogValue(rawReferer, 200);
+
+    // 0a. Filtrar bots/crawlers (ou requisições sem User-Agent)
+    if (!rawUa.trim() || VISIT_BOT_UA_RE.test(rawUa)) {
+      console.log(`🤖 [VISIT-BOT] ip=${clientIp} country=${cfCountry} referer=${safeReferer} ua=${safeUa}`);
+      return res.status(204).send();
+    }
+
+    // 0b. Ignorar acessos originados no painel /admin
+    if (isAdminReferer(rawReferer)) {
+      console.log(`🛡️ [VISIT-ADMIN] ip=${clientIp} referer=${safeReferer}`);
+      return res.status(204).send();
+    }
+
     // 1. Ler ou criar identificador anônimo (cookie)
     let gluid = req.cookies[COOKIE_NAME];
     let isNewVisitor = false;
@@ -22,8 +73,6 @@ export const registerVisit = async (req, res, next) => {
       // Gerar novo UUID v4 para este visitante
       gluid = uuidv4();
       isNewVisitor = true;
-      
-      console.log('🆕 [VISIT] Novo visitante detectado, gerando cookie:', gluid.substring(0, 8) + '...');
       
       // Configurar cookie first-party
       const isProduction = process.env.NODE_ENV === 'production';
@@ -34,8 +83,6 @@ export const registerVisit = async (req, res, next) => {
         sameSite: 'lax',
         path: '/'
       });
-    } else {
-      console.log('🔄 [VISIT] Visitante retornando, cookie:', gluid.substring(0, 8) + '...');
     }
 
     // 2. Calcular hash do visitante (irreversível)
@@ -43,8 +90,6 @@ export const registerVisit = async (req, res, next) => {
       .createHash('sha256')
       .update(HASH_SECRET + gluid)
       .digest('hex');
-
-    console.log('🔐 [VISIT] Hash gerado:', visitor_hash.substring(0, 16) + '...');
 
     // 3. Registrar visita (INSERT IGNORE evita duplicatas no mesmo dia)
     // Usa timezone de Brasília (GMT-3) subtraindo 3 horas do UTC
@@ -57,9 +102,9 @@ export const registerVisit = async (req, res, next) => {
     const wasInserted = result.affectedRows > 0;
     
     if (wasInserted) {
-      console.log('✅ [VISIT] Visita registrada com sucesso! (primeira do dia para este visitante)');
+      console.log(`✅ [VISIT-OK] newCookie=${isNewVisitor} ip=${clientIp} country=${cfCountry} referer=${safeReferer} ua=${safeUa}`);
     } else {
-      console.log('⏭️  [VISIT] Visita já registrada hoje (duplicata ignorada)');
+      console.log(`⏭️ [VISIT-DUP] ip=${clientIp} country=${cfCountry} referer=${safeReferer}`);
     }
 
     // 4. Responder com sucesso (204 No Content)
