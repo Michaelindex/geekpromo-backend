@@ -213,21 +213,38 @@ export const setCategoriesPublish = (req, res) => {
 };
 
 // ---------------------------------------------------------------------------
-// Janelas de deduplicação (em horas), editáveis pelo painel.
-//   product_window_hours → dedup de produtos  (pipeline/dedup.js)
-//   coupon_window_hours  → dedup de cupons    (pipeline/coupon-flow.js)
+// Janelas de deduplicação (em horas), editáveis pelo painel — independentes
+// por destino (site / telegram / whatsapp).
+//   0 = desligado naquele destino no pipeline; 1..168 = horas.
 // Os workers leem o mesmo arquivo em runtime (cache por mtime), então salvar
 // aqui vale em segundos, sem restart.
 // ---------------------------------------------------------------------------
 const DEDUP_DEFAULTS = { product_window_hours: 4, coupon_window_hours: 1 };
+const DEDUP_DESTS = ['site', 'telegram', 'whatsapp'];
+
+function readHoursValue(raw, fallback) {
+  if (raw === undefined || raw === null || raw === '') return fallback;
+  const n = Number(raw);
+  return Number.isFinite(n) && n >= 0 ? n : fallback;
+}
 
 function readDedupConfig() {
   const cfg = safeReadJson(P.dedupConfig, {});
-  const p = Number(cfg.product_window_hours);
-  const c = Number(cfg.coupon_window_hours);
+  const baseP = readHoursValue(cfg.product_window_hours, DEDUP_DEFAULTS.product_window_hours);
+  const baseC = readHoursValue(cfg.coupon_window_hours, DEDUP_DEFAULTS.coupon_window_hours);
+  const rawDests = cfg.destinations && typeof cfg.destinations === 'object' ? cfg.destinations : {};
+  const destinations = {};
+  for (const d of DEDUP_DESTS) {
+    const dc = rawDests[d] && typeof rawDests[d] === 'object' ? rawDests[d] : {};
+    destinations[d] = {
+      product_window_hours: readHoursValue(dc.product_window_hours, baseP),
+      coupon_window_hours: readHoursValue(dc.coupon_window_hours, baseC),
+    };
+  }
   return {
-    product_window_hours: Number.isFinite(p) && p > 0 ? p : DEDUP_DEFAULTS.product_window_hours,
-    coupon_window_hours: Number.isFinite(c) && c > 0 ? c : DEDUP_DEFAULTS.coupon_window_hours,
+    product_window_hours: destinations.site.product_window_hours,
+    coupon_window_hours: destinations.site.coupon_window_hours,
+    destinations,
     updated_at: cfg.updated_at || null,
     updated_by: cfg.updated_by || null,
   };
@@ -239,27 +256,45 @@ export const getDedupConfig = (req, res) => {
 };
 
 // PUT /api/admin/pipeline/dedup-config
-// Body: { product_window_hours: number, coupon_window_hours: number }
-// Só aceita números positivos; clampa em [1, 168] horas (1h a 7 dias) e
-// arredonda para hora inteira. Campo ausente/ inválido mantém o valor atual.
+// Aceita { destinations: { site, telegram, whatsapp } } e/ou legado { product_window_hours, coupon_window_hours }.
+// Clampa em [0, 168] horas inteiras (0 = desligado naquele destino no pipeline).
 export const setDedupConfig = (req, res) => {
   const body = req.body || {};
   const current = readDedupConfig();
   const clamp = (v, fallback) => {
+    if (v === undefined || v === null || v === '') return fallback;
     const n = Number(v);
-    if (!Number.isFinite(n) || n <= 0) return fallback;
-    return Math.min(168, Math.max(1, Math.round(n)));
+    if (!Number.isFinite(n) || n < 0) return fallback;
+    return Math.min(168, Math.max(0, Math.round(n)));
   };
+  const bodyDests = body.destinations && typeof body.destinations === 'object' ? body.destinations : null;
+  const destinations = {};
+  for (const d of DEDUP_DESTS) {
+    const src = bodyDests && bodyDests[d] && typeof bodyDests[d] === 'object'
+      ? bodyDests[d]
+      : (!bodyDests ? body : {});
+    destinations[d] = {
+      product_window_hours: clamp(src.product_window_hours, current.destinations[d].product_window_hours),
+      coupon_window_hours: clamp(src.coupon_window_hours, current.destinations[d].coupon_window_hours),
+    };
+  }
   const payload = {
-    product_window_hours: clamp(body.product_window_hours, current.product_window_hours),
-    coupon_window_hours: clamp(body.coupon_window_hours, current.coupon_window_hours),
+    product_window_hours: destinations.site.product_window_hours,
+    coupon_window_hours: destinations.site.coupon_window_hours,
+    destinations,
     updated_at: new Date().toISOString(),
     updated_by: req.admin?.email || null,
   };
   try {
     fs.mkdirSync(DATA_DIR, { recursive: true });
-    fs.writeFileSync(P.dedupConfig, JSON.stringify(payload, null, 2));
-    console.log(`[PIPELINE] dedup-config salvo: produtos=${payload.product_window_hours}h cupons=${payload.coupon_window_hours}h por ${req.admin?.email || 'admin'}`);
+    const tmp = P.dedupConfig + '.tmp';
+    fs.writeFileSync(tmp, JSON.stringify(payload, null, 2));
+    fs.renameSync(tmp, P.dedupConfig);
+    console.log(
+      `[PIPELINE] dedup-config salvo: site=${destinations.site.product_window_hours}h/${destinations.site.coupon_window_hours}h ` +
+      `tg=${destinations.telegram.product_window_hours}h/${destinations.telegram.coupon_window_hours}h ` +
+      `wa=${destinations.whatsapp.product_window_hours}h/${destinations.whatsapp.coupon_window_hours}h por ${req.admin?.email || 'admin'}`
+    );
     return res.json({ success: true, data: payload });
   } catch (err) {
     return res.status(500).json({ success: false, error: err.message });
@@ -401,14 +436,24 @@ function buildFlowDataset() {
   const cutoff = Date.now() - FLOW_WINDOW_MS;
 
   // Índices de desfecho por mensagem.
-  const published = new Map();  // messageId -> {title, loja, at}
-  for (const p of readJsonlSince(P.recentPublished, cutoff, ['at'])) {
-    if (p.messageId != null) published.set(String(p.messageId), p);
-  }
+  const published = new Map();  // messageId -> {title, loja, at, destinations: Set}
+  const addPub = (p) => {
+    if (p.messageId == null) return;
+    const mid = String(p.messageId);
+    const cur = published.get(mid);
+    if (!cur) {
+      const dests = new Set();
+      if (p.destination) dests.add(p.destination);
+      published.set(mid, { title: p.title || null, loja: p.loja || null, at: p.at, destinations: dests });
+    } else {
+      if (p.destination) cur.destinations.add(p.destination);
+      if (!cur.title && p.title) cur.title = p.title;
+      if (!cur.loja && p.loja) cur.loja = p.loja;
+    }
+  };
+  for (const p of readJsonlSince(P.recentPublished, cutoff, ['at'])) addPub(p);
   // Cupons publicados vão para outro arquivo — também contam como "publicada".
-  for (const c of readJsonlSince(P.couponsRecent, cutoff, ['at'])) {
-    if (c.messageId != null && !published.has(String(c.messageId))) published.set(String(c.messageId), c);
-  }
+  for (const c of readJsonlSince(P.couponsRecent, cutoff, ['at'])) addPub(c);
   const queued = new Map();     // messageId -> payload (fila viva; sem corte de data)
   for (const q of readJsonlSince(P.scheduled, 0, ['enqueuedAt', 'readyAt'])) {
     if (q.messageId != null) queued.set(String(q.messageId), q);
@@ -426,12 +471,14 @@ function buildFlowDataset() {
   const items = [];
   for (const m of readJsonlSince(P.messages, cutoff, ['date'])) {
     const mid = String(m.messageId);
-    let status, title = null, loja = null;
+    let status, title = null, loja = null, destinations = null;
 
     if (published.has(mid)) {
       const p = published.get(mid); status = 'publicada'; title = p.title || null; loja = p.loja || null;
+      if (p.destinations && p.destinations.size > 0) destinations = [...p.destinations];
     } else if (queued.has(mid)) {
       const q = queued.get(mid); status = 'na_fila'; title = q.payload?.title || null;
+      if (q.targets) destinations = DEDUP_DESTS.filter((d) => q.targets[d]);
     } else if (skips.has(mid)) {
       const s = skips.get(mid);
       status = statusFromSkipLayer(s.layer);
@@ -453,6 +500,7 @@ function buildFlowDataset() {
       body: text.slice(0, 180),
       group: m.groupLabel || m.groupUsername || '',
       loja,
+      destinations,
       img: imgBase && /^[\w.-]+\.(jpe?g|png|webp)$/i.test(imgBase) ? imgBase : null,
       _s: `${title || ''} ${text} ${m.groupLabel || ''}`.toLowerCase(),
     });

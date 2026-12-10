@@ -14,6 +14,7 @@ import {
   importGroups,
   toggleGroup,
   updateStoreFilters,
+  updateRouting,
   refreshGroup,
   leaveGroup,
   getAvatar,
@@ -36,6 +37,7 @@ router.post('/import', importGroups);
 router.get('/', listGroups);
 router.post('/:username/toggle', toggleGroup);
 router.put('/:username/store-filters', updateStoreFilters);
+router.put('/:username/routing', updateRouting);
 router.post('/:username/refresh', refreshGroup);
 router.delete('/:username', leaveGroup);
 router.get('/:username/avatar', getAvatar);

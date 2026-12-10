@@ -6,7 +6,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { STORE_FILTER_KEYS } from './telegramGroupsController.js';
+import { STORE_FILTER_KEYS, validateRoutingPayload } from './telegramGroupsController.js';
 
 const DATA_DIR = process.env.GEEKAUTO_DATA_DIR || '/root/Geekloko/geekpromo-auto/data';
 const GROUPS_FILE = path.join(DATA_DIR, 'wa-groups.json');
@@ -109,6 +109,16 @@ export const updateStoreFilters = withUsername((req, res) => {
     }
   }
   return proxy(res, 'PUT', `/groups/${req.params.username}/store-filters`, { storeFilters });
+});
+
+// Roteamento por destino (site / telegram / whatsapp) e lojas.
+export const updateRouting = withUsername((req, res) => {
+  const { clean, error } = validateRoutingPayload(req.body?.routing);
+  if (error) {
+    return res.status(400).json({ success: false, error });
+  }
+  console.log(`[WA-GROUPS] ${req.params.username} routing atualizado por ${req.admin?.email || 'admin'}`);
+  return proxy(res, 'PUT', `/groups/${req.params.username}/routing`, { routing: clean });
 });
 
 export const refreshGroup = withUsername((req, res) => proxy(res, 'POST', `/groups/${req.params.username}/refresh`, {}));

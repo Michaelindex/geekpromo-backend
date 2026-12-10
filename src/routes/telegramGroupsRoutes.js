@@ -11,6 +11,7 @@ import {
   joinGroup,
   leaveGroup,
   updateStoreFilters,
+  updateRouting,
 } from '../controllers/telegramGroupsController.js';
 
 const router = Router();
@@ -25,6 +26,7 @@ router.post('/resolve', resolveGroup);
 router.post('/join', joinGroup);
 router.post('/:username/toggle', toggleGroup);
 router.put('/:username/store-filters', updateStoreFilters);
+router.put('/:username/routing', updateRouting);
 router.delete('/:username', leaveGroup);
 router.get('/:username/avatar', getAvatar);
 

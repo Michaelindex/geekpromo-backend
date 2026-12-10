@@ -43,6 +43,49 @@ export const STORE_FILTER_KEYS = [
   'awin:kabum',
 ];
 const STORE_FILTER_KEY_SET = new Set(STORE_FILTER_KEYS);
+export const ROUTING_DESTINATIONS = ['site', 'telegram', 'whatsapp'];
+const ROUTING_DEST_SET = new Set(ROUTING_DESTINATIONS);
+
+// Valida e sanitiza o objeto `routing` contra allow-list estrita de destinos e lojas.
+export function validateRoutingPayload(routing) {
+  if (!routing || typeof routing !== 'object' || Array.isArray(routing)) {
+    return { error: 'routing deve ser objeto' };
+  }
+  const clean = {};
+  for (const [dest, cfg] of Object.entries(routing)) {
+    if (!ROUTING_DEST_SET.has(dest)) {
+      return { error: `destino desconhecido: ${dest}` };
+    }
+    if (!cfg || typeof cfg !== 'object' || Array.isArray(cfg)) {
+      return { error: `routing.${dest} deve ser objeto` };
+    }
+    if (typeof cfg.enabled !== 'boolean') {
+      return { error: `routing.${dest}.enabled deve ser boolean` };
+    }
+    const cleanStores = {};
+    if (cfg.stores !== undefined) {
+      if (!cfg.stores || typeof cfg.stores !== 'object' || Array.isArray(cfg.stores)) {
+        return { error: `routing.${dest}.stores deve ser objeto` };
+      }
+      for (const [k, v] of Object.entries(cfg.stores)) {
+        if (!STORE_FILTER_KEY_SET.has(k)) {
+          return { error: `loja desconhecida em ${dest}: ${k}` };
+        }
+        if (typeof v !== 'boolean') {
+          return { error: `routing.${dest}.stores.${k} deve ser boolean` };
+        }
+        cleanStores[k] = v;
+      }
+    }
+    clean[dest] = { enabled: cfg.enabled, stores: cleanStores };
+  }
+  for (const dest of ROUTING_DESTINATIONS) {
+    if (!clean[dest]) {
+      return { error: `destino obrigatório ausente: ${dest}` };
+    }
+  }
+  return { clean };
+}
 
 function readGroups() {
   try {
@@ -241,6 +284,34 @@ export const updateStoreFilters = (req, res) => {
   const saved = writeGroups(data.groups);
   const blocked = Object.entries(clean).filter(([, v]) => v === false).map(([k]) => k);
   console.log(`[TG-GROUPS] ${username} storeFilters bloqueadas=[${blocked.join(',')}] por ${req.admin?.email || 'admin'}`);
+  return res.json({ success: true, data: saved });
+};
+
+// PUT /api/admin/telegram-groups/:username/routing
+// Body: { routing: { site, telegram, whatsapp } }
+export const updateRouting = (req, res) => {
+  const { username } = req.params;
+  if (!USERNAME_RE.test(username)) {
+    return res.status(400).json({ success: false, error: 'username inválido' });
+  }
+  const { clean, error } = validateRoutingPayload(req.body?.routing);
+  if (error) {
+    return res.status(400).json({ success: false, error });
+  }
+  const data = readGroups();
+  const entry = data.groups.find((g) => g.username === username);
+  if (!entry) {
+    return res.status(404).json({ success: false, error: 'grupo não encontrado' });
+  }
+  entry.routing = clean;
+  const saved = writeGroups(data.groups);
+  const summary = ROUTING_DESTINATIONS.map((d) => {
+    const c = clean[d];
+    if (!c.enabled) return `${d}=off`;
+    const on = STORE_FILTER_KEYS.filter((k) => c.stores[k] !== false).length;
+    return `${d}=${on}/${STORE_FILTER_KEYS.length}`;
+  }).join(' ');
+  console.log(`[TG-GROUPS] ${username} routing [${summary}] por ${req.admin?.email || 'admin'}`);
   return res.json({ success: true, data: saved });
 };
 
