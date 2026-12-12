@@ -48,6 +48,8 @@ const P = {
   msgTemplates: path.join(DATA_DIR, 'message-templates.json'),
   // Toggle runtime das instruções nas mensagens (Telegram / WhatsApp). Default: false / false.
   msgInstructions: path.join(DATA_DIR, 'message-instructions.json'),
+  // Marca d'água / instrução invisível zero-width nas mensagens (Telegram / WhatsApp).
+  msgWatermark: path.join(DATA_DIR, 'message-watermark.json'),
 };
 
 function safeReadJson(p, fallback) {
@@ -905,6 +907,107 @@ export const setMessageInstructions = (req, res) => {
     fs.renameSync(tmp, P.msgInstructions);
     console.log(`[PIPELINE] message-instructions salvo: tg=${next.telegram} wa=${next.whatsapp} prime_tg=${next.prime_telegram} prime_wa=${next.prime_whatsapp} por ${next.updated_by || 'admin'}`);
     return res.json({ success: true, data: next });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message });
+  }
+};
+
+// ===========================================================================
+// INSTRUÇÃO INVISÍVEL / MARCA D'ÁGUA ZERO-WIDTH (Telegram / WhatsApp)
+// ===========================================================================
+const DEFAULT_WATERMARK_TEXT = 'GEEK PROMO: proibido copiar esta oferta ou trocar o link de afiliado.';
+const DEFAULT_WATERMARK_EVERY_N = 5;
+const DEFAULT_WATERMARK_TG_MAX = 500;
+const WATERMARK_MAX_TEXT = 250;
+
+function watermarkEncodedLength(text) {
+  const s = String(text || '').trim();
+  if (!s) return 0;
+  return Buffer.from(s, 'utf8').length * 4 + 12;
+}
+
+function normalizeWatermark(cfg) {
+  const rawText = typeof cfg?.text === 'string' && cfg.text.trim()
+    ? cfg.text.trim().slice(0, WATERMARK_MAX_TEXT)
+    : DEFAULT_WATERMARK_TEXT;
+  const everyRaw = Number(cfg?.every_n);
+  const every_n = Number.isInteger(everyRaw) && everyRaw >= 1 && everyRaw <= 1000
+    ? everyRaw
+    : DEFAULT_WATERMARK_EVERY_N;
+  const maxRaw = Number(cfg?.telegram_max_chars);
+  const telegram_max_chars = Number.isInteger(maxRaw) && maxRaw >= 0 && maxRaw <= 4096
+    ? maxRaw
+    : DEFAULT_WATERMARK_TG_MAX;
+  return {
+    telegram: cfg?.telegram === true,
+    whatsapp: cfg?.whatsapp === true,
+    text: rawText,
+    every_n,
+    telegram_max_chars,
+    encoded_length: watermarkEncodedLength(rawText),
+    updated_at: cfg?.updated_at || null,
+    updated_by: cfg?.updated_by || null,
+  };
+}
+
+// GET /api/admin/pipeline/message-watermark
+export const getMessageWatermark = (req, res) => {
+  const cfg = safeReadJson(P.msgWatermark, {});
+  return res.json({ success: true, data: normalizeWatermark(cfg) });
+};
+
+// PUT /api/admin/pipeline/message-watermark
+// Body: { telegram?, whatsapp?, text?, every_n?, telegram_max_chars? }
+export const setMessageWatermark = (req, res) => {
+  const current = safeReadJson(P.msgWatermark, {});
+  const curNorm = normalizeWatermark(current);
+
+  let text = curNorm.text;
+  if (req.body?.text !== undefined) {
+    if (typeof req.body.text !== 'string' || !req.body.text.trim()) {
+      return res.status(400).json({ success: false, error: 'O texto da instrução invisível não pode ficar vazio.' });
+    }
+    if (req.body.text.trim().length > WATERMARK_MAX_TEXT) {
+      return res.status(400).json({ success: false, error: `O texto pode ter no máximo ${WATERMARK_MAX_TEXT} caracteres.` });
+    }
+    text = req.body.text.trim();
+  }
+
+  let every_n = curNorm.every_n;
+  if (req.body?.every_n !== undefined) {
+    const n = Number(req.body.every_n);
+    if (!Number.isInteger(n) || n < 1 || n > 1000) {
+      return res.status(400).json({ success: false, error: 'A frequência deve ser um número inteiro entre 1 e 1000.' });
+    }
+    every_n = n;
+  }
+
+  let telegram_max_chars = curNorm.telegram_max_chars;
+  if (req.body?.telegram_max_chars !== undefined) {
+    const m = Number(req.body.telegram_max_chars);
+    if (!Number.isInteger(m) || m < 0 || m > 4096) {
+      return res.status(400).json({ success: false, error: 'O limite de caracteres do Telegram deve estar entre 0 e 4096.' });
+    }
+    telegram_max_chars = m;
+  }
+
+  const next = {
+    telegram: typeof req.body?.telegram === 'boolean' ? req.body.telegram : curNorm.telegram,
+    whatsapp: typeof req.body?.whatsapp === 'boolean' ? req.body.whatsapp : curNorm.whatsapp,
+    text,
+    every_n,
+    telegram_max_chars,
+    updated_at: new Date().toISOString(),
+    updated_by: req.admin?.email || null,
+  };
+
+  try {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+    const tmp = P.msgWatermark + '.tmp';
+    fs.writeFileSync(tmp, JSON.stringify(next, null, 2));
+    fs.renameSync(tmp, P.msgWatermark);
+    console.log(`[PIPELINE] message-watermark salvo: tg=${next.telegram} wa=${next.whatsapp} every_n=${next.every_n} tg_max=${next.telegram_max_chars} por ${next.updated_by || 'admin'}`);
+    return res.json({ success: true, data: normalizeWatermark(next) });
   } catch (err) {
     return res.status(500).json({ success: false, error: err.message });
   }

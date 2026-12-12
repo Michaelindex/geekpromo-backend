@@ -9,6 +9,7 @@ import {
   getMessageFlow, getMessageImage,
   getMessageTemplates, setMessageTemplates, previewMessageTemplate,
   getMessageInstructions, setMessageInstructions,
+  getMessageWatermark, setMessageWatermark,
   processManualUrgent, publishManualUrgent,
 } from '../controllers/pipelineController.js';
 
@@ -45,6 +46,10 @@ router.post('/message-templates/preview', previewMessageTemplate);
 // Toggle runtime das instruções de compra nas mensagens (Telegram / WhatsApp).
 router.get('/message-instructions', getMessageInstructions);
 router.put('/message-instructions', setMessageInstructions);
+
+// Instrução invisível (marca d'água zero-width) nas mensagens (Telegram / WhatsApp).
+router.get('/message-watermark', getMessageWatermark);
+router.put('/message-watermark', setMessageWatermark);
 
 // Post Urgente manual (processar mensagem crua → enfileirar em 1º lugar).
 router.post('/manual/process', processManualUrgent);
