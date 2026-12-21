@@ -10,6 +10,7 @@ import {
   getMessageTemplates, setMessageTemplates, previewMessageTemplate,
   getMessageInstructions, setMessageInstructions,
   getMessageWatermark, setMessageWatermark,
+  getMessageCategoryCta, setMessageCategoryCta,
   processManualUrgent, publishManualUrgent,
 } from '../controllers/pipelineController.js';
 
@@ -50,6 +51,10 @@ router.put('/message-instructions', setMessageInstructions);
 // Instrução invisível (marca d'água zero-width) nas mensagens (Telegram / WhatsApp).
 router.get('/message-watermark', getMessageWatermark);
 router.put('/message-watermark', setMessageWatermark);
+
+// Frase + link da categoria no final das mensagens (Telegram / WhatsApp).
+router.get('/message-category-cta', getMessageCategoryCta);
+router.put('/message-category-cta', setMessageCategoryCta);
 
 // Post Urgente manual (processar mensagem crua → enfileirar em 1º lugar).
 router.post('/manual/process', processManualUrgent);

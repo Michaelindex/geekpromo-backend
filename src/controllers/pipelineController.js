@@ -10,6 +10,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import Category from '../models/Category.js';
 
 // Caminho absoluto pro data/ do geekpromo-auto. Fica fora deste repo.
 const DATA_DIR = process.env.GEEKAUTO_DATA_DIR || '/root/Geekloko/geekpromo-auto/data';
@@ -50,6 +51,8 @@ const P = {
   msgInstructions: path.join(DATA_DIR, 'message-instructions.json'),
   // Marca d'água / instrução invisível zero-width nas mensagens (Telegram / WhatsApp).
   msgWatermark: path.join(DATA_DIR, 'message-watermark.json'),
+  // Bloco de frases + link da categoria no final das mensagens (Telegram / WhatsApp).
+  msgCategoryCta: path.join(DATA_DIR, 'message-category-cta.json'),
 };
 
 function safeReadJson(p, fallback) {
@@ -637,13 +640,20 @@ function escLiteral(s) {
   return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
+function normalizeCategoryTemplateAliases(s) {
+  return String(s ?? '')
+    .replace(/\{link-categoria\}/g, '{link_categoria}')
+    .replace(/\{frase-categoria\}/g, '{frase_categoria}');
+}
+
 // Devolve o texto efetivo de um segmento: override válido, senão default.
 // "Válido" = string não-vazia contendo todas as vars obrigatórias.
-function effectiveSegment(schemaSeg, overrideTemplate) {
+function effectiveSegment(schemaSeg, overrideTemplate, segKey = '') {
   const def = schemaSeg?.template ?? '';
   if (typeof overrideTemplate === 'string' && overrideTemplate.length > 0) {
-    const ok = (schemaSeg?.vars || []).every((v) => overrideTemplate.includes(`{${v}}`));
-    if (ok) return overrideTemplate;
+    const normalized = segKey === 'categoria_cta' ? normalizeCategoryTemplateAliases(overrideTemplate) : overrideTemplate;
+    const ok = (schemaSeg?.vars || []).every((v) => normalized.includes(`{${v}}`));
+    if (ok) return normalized;
   }
   return def;
 }
@@ -678,7 +688,7 @@ export const getMessageTemplates = (req, res) => {
         optional: !!seg.optional,
         vars: seg.vars || [],
         default: seg.template ?? '',
-        current: effectiveSegment(seg, ov),
+        current: effectiveSegment(seg, ov, segKey),
       };
     }),
   }));
@@ -718,7 +728,7 @@ export const setMessageTemplates = (req, res) => {
       const segSchema = tSchema.segments?.[segKey];
       if (!segSchema) continue; // segmento desconhecido → ignora
       if (typeof rawText !== 'string') continue;
-      const text = rawText;
+      const text = segKey === 'categoria_cta' ? normalizeCategoryTemplateAliases(rawText) : rawText;
       if (text.length > 2000) {
         errors.push(`${tSchema.label} › ${segSchema.label}: texto muito longo (máx. 2000 caracteres).`);
         continue;
@@ -766,7 +776,7 @@ const DEFAULT_AMAZON_PRIME_URL = process.env.AMAZON_PRIME_URL || 'https://link.a
 
 const PREVIEW = {
   product: {
-    order: ['titulo', 'preco', 'cupom', 'compra', 'instrucoes', 'amazon_prime', 'rodape'],
+    order: ['titulo', 'preco', 'cupom', 'compra', 'instrucoes', 'amazon_prime', 'rodape', 'categoria_cta'],
     values: {
       titulo: 'Fone Bluetooth JBL Tune 520BT',
       preco: 'De R$ 299,90 por apenas R$ 199,90',
@@ -774,35 +784,43 @@ const PREVIEW = {
       link: 'https://mercadolivre.com/sec/exemplo',
       instrucoes: 'Resgate o cupom no anúncio · exclusivo membros Prime',
       link_prime: DEFAULT_AMAZON_PRIME_URL,
+      frase_categoria: '🎧 <b>Veja todos os fones e caixas de som em oferta</b> 👇',
+      link_categoria: 'https://geekpromo.com.br/categoria/fones-de-ouvido',
     },
   },
   coupon: {
-    order: ['titulo', 'descricao', 'codigo_single', 'ative', 'amazon_prime', 'rodape'],
+    order: ['titulo', 'descricao', 'codigo_single', 'ative', 'amazon_prime', 'rodape', 'categoria_cta'],
     values: {
       titulo: 'Cupom Amazon — 15% OFF em Eletrônicos',
       descricao: 'Válido em produtos selecionados, limite de R$ 100.',
       codigo: '<code>AMZ15</code>',
       link: 'https://amazon.com.br/cupons/exemplo',
       link_prime: DEFAULT_AMAZON_PRIME_URL,
+      frase_categoria: '🎟️ <b>Veja todos os cupons de desconto ativos hoje</b> 👇',
+      link_categoria: 'https://geekpromo.com.br/cupons',
     },
   },
   awin_product: {
-    order: ['titulo', 'descricao', 'preco', 'cupom', 'compra', 'rodape'],
+    order: ['titulo', 'descricao', 'preco', 'cupom', 'compra', 'rodape', 'categoria_cta'],
     values: {
       titulo: 'Tênis Nike Revolution 7 Masculino',
       descricao: 'Ideal para corrida e caminhada.',
       preco: 'De R$ 399,99 por apenas R$ 279,99',
       codigo: '<code>NIKE10</code>',
       link: 'https://tidd.ly/exemplo',
+      frase_categoria: '👟 <b>Veja todos os tênis em oferta hoje</b> 👇',
+      link_categoria: 'https://geekpromo.com.br/categoria/tenis',
     },
   },
   awin_coupon: {
-    order: ['titulo', 'descricao', 'codigo_single', 'ative', 'rodape'],
+    order: ['titulo', 'descricao', 'codigo_single', 'ative', 'rodape', 'categoria_cta'],
     values: {
       titulo: 'Cupom Centauro — 20% OFF',
       descricao: 'Em artigos esportivos selecionados.',
       codigo: '<code>CENT20</code>',
       link: 'https://tidd.ly/exemplo-cupom',
+      frase_categoria: '🎟️ <b>Veja todos os cupons de desconto ativos hoje</b> 👇',
+      link_categoria: 'https://geekpromo.com.br/cupons',
     },
   },
 };
@@ -826,6 +844,7 @@ export const previewMessageTemplate = (req, res) => {
   }
   const overrides = safeReadJson(P.msgTemplates, {});
   const instrCfg = safeReadJson(P.msgInstructions, {});
+  const catCtaCfg = safeReadJson(P.msgCategoryCta, {});
   const effectivePrimeUrl = (typeof instrCfg?.prime_url === 'string' && /^https?:\/\//i.test(instrCfg.prime_url.trim()))
     ? instrCfg.prime_url.trim()
     : DEFAULT_AMAZON_PRIME_URL;
@@ -839,13 +858,16 @@ export const previewMessageTemplate = (req, res) => {
     if ((type === 'product' || type === 'coupon') && segKey === 'amazon_prime' && instrCfg?.prime_telegram !== true && req.body?.include_prime !== true) {
       continue;
     }
+    if (segKey === 'categoria_cta' && catCtaCfg?.telegram !== true && req.body?.include_category_cta !== true) {
+      continue;
+    }
     const segSchema = tSchema.segments?.[segKey];
     if (!segSchema) continue;
     // Preferência: rascunho enviado → override salvo → default.
     const draftText = draft?.[type]?.[segKey];
     const savedText = overrides?.[type]?.segments?.[segKey]?.template;
     const chosen = (typeof draftText === 'string') ? draftText : savedText;
-    const template = effectiveSegment(segSchema, chosen);
+    const template = effectiveSegment(segSchema, chosen, segKey);
     // Só injeta as vars que o segmento declara.
     const values = {};
     for (const v of segSchema.vars || []) {
@@ -1010,6 +1032,384 @@ export const setMessageWatermark = (req, res) => {
     return res.json({ success: true, data: normalizeWatermark(next) });
   } catch (err) {
     return res.status(500).json({ success: false, error: err.message });
+  }
+};
+
+// ===========================================================================
+// LINK E FRASES DA CATEGORIA NO FINAL DAS MENSAGENS (Telegram / WhatsApp)
+// ===========================================================================
+const CAT_CTA_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const CAT_CTA_SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/i;
+const CAT_CTA_MAX_PHRASE = 240;
+const CAT_CTA_MAX_LIST = 20;
+const CAT_CTA_SITE_BASE = (process.env.GEEKPROMO_SITE || 'https://geekpromo.com.br').replace(/\/+$/, '');
+const CAT_CTA_DEFAULT_FALLBACK_PATH = '/promocoes-do-dia';
+const CAT_CTA_DEFAULT_COUPON_PATH = '/cupons';
+
+const CAT_CTA_DEFAULT_FALLBACK_PHRASES = [
+  '🔥 *Veja todas as ofertas que saíram hoje* 👇',
+  '🛍️ *Não é isso que você procura? Veja todas as promoções do dia* 👇',
+  '⚡ *Últimas ofertas no site, clique aqui* 👇',
+];
+
+const CAT_CTA_DEFAULT_COUPON_PHRASES = [
+  '🎟️ *Veja todos os cupons de desconto ativos hoje* 👇',
+  '🔥 *Mais cupons liberados hoje no site, confira* 👇',
+  '⚡ *Todos os cupons atualizados das lojas, clique aqui* 👇',
+];
+
+const CAT_MASC_PLURAL_HEADS = new Set([
+  'acessorios', 'alimentos', 'aparelhos', 'artigos', 'brinquedos', 'calcados',
+  'carregadores', 'cartoes', 'celulares', 'computadores', 'consoles', 'controles',
+  'eletrodomesticos', 'eletronicos', 'equipamentos', 'fones', 'games', 'itens',
+  'jogos', 'kits', 'livros', 'microfones', 'monitores', 'moveis', 'notebooks',
+  'oculos', 'patinetes', 'perfumes', 'pneus', 'powerbanks', 'produtos', 'projetores',
+  'relogios', 'sapatos', 'shorts', 'smartphones', 'smartwatches', 'suplementos',
+  'tablets', 'teclados', 'tenis', 'utensilios', 'ventiladores',
+]);
+
+const CAT_FEM_PLURAL_HEADS = new Set([
+  'bicicletas', 'bolsas', 'botas', 'cadeiras', 'cafeteiras', 'caixas', 'calcas',
+  'camas', 'cameras', 'camisetas', 'chaleiras', 'escovas', 'ferramentas',
+  'fritadeiras', 'garrafas', 'geladeiras', 'impressoras', 'lampadas', 'lavadoras',
+  'malas', 'maquinas', 'mesas', 'mochilas', 'motos', 'ofertas', 'panelas',
+  'parafusadeiras', 'pecas', 'poltronas', 'racoes', 'roupas', 'sandalias',
+  'scooters', 'smartbands', 'soundbars', 'tvs', 'viagens',
+]);
+
+function suggestPhrasesForCategoryName(categoryName) {
+  const rawName = String(categoryName || '').replace(/\s+/g, ' ').trim();
+  if (!rawName) return [...CAT_CTA_DEFAULT_FALLBACK_PHRASES];
+  const norm = rawName.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+
+  if (norm.includes('smartphone') || norm.includes('celular')) {
+    if (norm.includes('acessorio')) {
+      return [
+        '📱 *Veja todos os acessórios para celular em oferta hoje* 👇',
+        '🔥 *Capinhas, cabos, películas e mais em promoção* 👇',
+        '⚡ *Últimas ofertas de acessórios para celulares, clique aqui* 👇',
+      ];
+    }
+    return [
+      '🔥 *Veja todos os smartphones em oferta hoje* 👇',
+      '📱 *Quer outro modelo? Veja todos os celulares que saíram hoje* 👇',
+      '💥 *Compare os preços de todos os smartphones em promoção* 👇',
+      '⚡ *Últimas ofertas de celulares, clique aqui* 👇',
+    ];
+  }
+  if (norm.startsWith('tvs') || norm === 'tv') {
+    return [
+      '🔥 *Veja todas as TVs em oferta hoje* 👇',
+      '📺 *Procurando outro tamanho? Veja todas as TVs que saíram* 👇',
+      '💥 *Compare os preços de todas as Smart TVs em promoção* 👇',
+    ];
+  }
+  if (norm.includes('tablet') || norm.includes('ipad')) {
+    return [
+      '🔥 *Veja todos os tablets em oferta hoje* 👇',
+      '📲 *Veja todos os tablets e iPads que saíram hoje* 👇',
+      '⚡ *Últimas ofertas de tablets, clique aqui* 👇',
+    ];
+  }
+  if (norm.includes('notebook') || norm.includes('computador')) {
+    return [
+      '🔥 *Veja todos os notebooks e computadores em oferta hoje* 👇',
+      '💻 *Compare os preços de todos os notebooks em promoção* 👇',
+      '⚡ *Últimas ofertas de computadores e notebooks, clique aqui* 👇',
+    ];
+  }
+  if (norm.includes('games') || norm.includes('console')) {
+    return [
+      '🎮 *Veja todas as ofertas de games de hoje* 👇',
+      '🔥 *Consoles, jogos e acessórios: veja tudo que saiu* 👇',
+      '⚡ *Últimas promoções gamer no site, clique aqui* 👇',
+    ];
+  }
+  if (norm.includes('fone') || norm.includes('caixa de som') || norm.includes('caixas de som')) {
+    return [
+      '🎧 *Veja todos os fones e caixas de som em oferta* 👇',
+      '🔥 *Compare os preços de áudio em promoção hoje* 👇',
+      '⚡ *Últimas ofertas de som e fones, clique aqui* 👇',
+    ];
+  }
+  if (norm.includes('smartwatch')) {
+    return [
+      '⌚ *Veja todos os smartwatches em oferta hoje* 👇',
+      '🔥 *Quer outro modelo? Veja todos os relógios inteligentes em promoção* 👇',
+      '⚡ *Últimas ofertas de smartwatches, clique aqui* 👇',
+    ];
+  }
+  if (norm.includes('air fryer') || norm.includes('fritadeira')) {
+    return [
+      '🍟 *Veja todas as Air Fryers em oferta hoje* 👇',
+      '🔥 *Compare tamanhos e preços de Air Fryer em promoção* 👇',
+      '⚡ *Últimas ofertas de Air Fryer, clique aqui* 👇',
+    ];
+  }
+  if (norm.includes('cozinha')) {
+    return [
+      '🍳 *Veja todas as ofertas de cozinha de hoje* 👇',
+      '🔥 *Panelas, cafeteiras e utilidades: veja tudo em promoção* 👇',
+      '⚡ *Últimas ofertas para sua cozinha, clique aqui* 👇',
+    ];
+  }
+  if (norm.includes('eletrodomestico') || norm.startsWith('casa')) {
+    return [
+      '🏠 *Veja todas as ofertas para casa de hoje* 👇',
+      '🔥 *Últimas ofertas de casa e eletrodomésticos, clique aqui* 👇',
+      '💥 *Compare os preços de produtos para casa em promoção* 👇',
+    ];
+  }
+  if (norm === 'tenis' || norm.startsWith('tenis ')) {
+    return [
+      '👟 *Veja todos os tênis em oferta hoje* 👇',
+      '🔥 *Procurando outro modelo ou numeração? Veja todos os tênis que saíram* 👇',
+      '⚡ *Últimas promoções de tênis, clique aqui* 👇',
+    ];
+  }
+  if (norm.includes('perfumaria feminina')) {
+    return [
+      '🌸 *Veja todos os perfumes femininos em oferta hoje* 👇',
+      '🔥 *Mais fragrâncias femininas em promoção no site* 👇',
+      '⚡ *Últimas ofertas de perfumaria feminina, clique aqui* 👇',
+    ];
+  }
+  if (norm.includes('perfumes masculinos') || norm.includes('perfumaria')) {
+    return [
+      '🔥 *Veja todos os perfumes em oferta hoje* 👇',
+      '💥 *Compare os preços dos perfumes que saíram em promoção* 👇',
+      '⚡ *Últimas ofertas de perfumes, clique aqui* 👇',
+    ];
+  }
+
+  const firstToken = norm.split(/[\s|,/-]+/)[0] || '';
+  const hasPipeOrMix = /[|,]/.test(rawName);
+  const displayLower = rawName.charAt(0).toUpperCase() === rawName.charAt(0) && rawName.slice(1) !== rawName.slice(1).toUpperCase()
+    ? rawName.toLowerCase()
+    : rawName;
+
+  if (!hasPipeOrMix && CAT_MASC_PLURAL_HEADS.has(firstToken)) {
+    return [
+      `🔥 *Veja todos os ${displayLower} em oferta hoje* 👇`,
+      `💥 *Compare os preços de todos os ${displayLower} em promoção* 👇`,
+      `⚡ *Últimas ofertas de ${displayLower}, clique aqui* 👇`,
+    ];
+  }
+  if (!hasPipeOrMix && CAT_FEM_PLURAL_HEADS.has(firstToken)) {
+    return [
+      `🔥 *Veja todas as ${displayLower} em oferta hoje* 👇`,
+      `💥 *Compare os preços de todas as ${displayLower} em promoção* 👇`,
+      `⚡ *Últimas ofertas de ${displayLower}, clique aqui* 👇`,
+    ];
+  }
+  return [
+    `🔥 *Veja todas as ofertas de ${rawName} que saíram hoje* 👇`,
+    `💥 *Procurando mais opções? Veja outras promoções de ${rawName}* 👇`,
+    `⚡ *Últimas ofertas de ${rawName}, clique aqui* 👇`,
+  ];
+}
+
+function sanitizeCatPhrases(list, fallback = []) {
+  if (!Array.isArray(list)) return [...fallback];
+  const seen = new Set();
+  const out = [];
+  for (const item of list) {
+    if (typeof item !== 'string') continue;
+    const clean = item.replace(/[\r\n]+/g, ' ').trim().slice(0, CAT_CTA_MAX_PHRASE);
+    if (!clean) continue;
+    const k = clean.toLowerCase();
+    if (seen.has(k)) continue;
+    seen.add(k);
+    out.push(clean);
+    if (out.length >= CAT_CTA_MAX_LIST) break;
+  }
+  return out;
+}
+
+function sanitizeSafePath(raw, fallback) {
+  if (typeof raw !== 'string') return fallback;
+  const pathOnly = raw.trim().split('?')[0].split('#')[0].trim();
+  if (!pathOnly || !/^\/[a-zA-Z0-9/_-]*$/.test(pathOnly) || pathOnly.includes('..')) return fallback;
+  return pathOnly.length > 1 ? pathOnly.replace(/\/+$/, '') : '/';
+}
+
+function normalizeCategoryCta(cfg, dbCategories = []) {
+  const obj = cfg && typeof cfg === 'object' ? cfg : {};
+  const rawCats = obj.categories && typeof obj.categories === 'object' && !Array.isArray(obj.categories)
+    ? obj.categories
+    : {};
+  const categories = {};
+  for (const [id, entry] of Object.entries(rawCats)) {
+    if (!CAT_CTA_UUID_RE.test(id) || !entry || typeof entry !== 'object') continue;
+    const phrases = sanitizeCatPhrases(entry.phrases, []);
+    if (phrases.length > 0 || entry.enabled === false) {
+      categories[id] = {
+        enabled: entry.enabled !== false,
+        phrases,
+      };
+    }
+  }
+
+  const slug_map = {};
+  if (obj.slug_map && typeof obj.slug_map === 'object' && !Array.isArray(obj.slug_map)) {
+    for (const [id, s] of Object.entries(obj.slug_map)) {
+      if (CAT_CTA_UUID_RE.test(id) && typeof s === 'string' && CAT_CTA_SLUG_RE.test(s.trim())) {
+        slug_map[id] = s.trim().toLowerCase();
+      }
+    }
+  }
+  for (const c of dbCategories) {
+    if (c?.id && CAT_CTA_UUID_RE.test(c.id) && typeof c.slug === 'string' && CAT_CTA_SLUG_RE.test(c.slug.trim())) {
+      slug_map[c.id] = c.slug.trim().toLowerCase();
+    }
+  }
+
+  const site_base_url = (typeof obj.site_base_url === 'string' && /^https?:\/\/[a-zA-Z0-9.-]+(?::\d+)?$/i.test(obj.site_base_url.trim().replace(/\/+$/, '')))
+    ? obj.site_base_url.trim().replace(/\/+$/, '')
+    : CAT_CTA_SITE_BASE;
+
+  return {
+    telegram: obj.telegram === true,
+    whatsapp: obj.whatsapp === true,
+    fallback_enabled: obj.fallback_enabled !== false,
+    fallback_link_mode: obj.fallback_link_mode === 'fixed_path' ? 'fixed_path' : 'category_or_default',
+    fallback_path: sanitizeSafePath(obj.fallback_path, CAT_CTA_DEFAULT_FALLBACK_PATH),
+    fallback_phrases: obj.fallback_phrases !== undefined
+      ? sanitizeCatPhrases(obj.fallback_phrases, [])
+      : [...CAT_CTA_DEFAULT_FALLBACK_PHRASES],
+    coupon_enabled: obj.coupon_enabled !== false,
+    coupon_path: sanitizeSafePath(obj.coupon_path, CAT_CTA_DEFAULT_COUPON_PATH),
+    coupon_phrases: obj.coupon_phrases !== undefined
+      ? sanitizeCatPhrases(obj.coupon_phrases, [])
+      : [...CAT_CTA_DEFAULT_COUPON_PHRASES],
+    site_base_url,
+    categories,
+    slug_map,
+    updated_at: obj.updated_at || null,
+    updated_by: obj.updated_by || null,
+  };
+}
+
+async function loadActiveCategoriesForCta() {
+  try {
+    const rows = await Category.findForSelect();
+    return [...rows].sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'pt-BR'));
+  } catch (err) {
+    console.error('[PIPELINE] falha ao consultar categorias ativas para category-cta:', err.message);
+    return [];
+  }
+}
+
+function buildCategoryCtaResponse(normalized, dbCategories) {
+  const available_categories = dbCategories
+    .filter((c) => c.id !== '91d1daed-7981-4017-83a8-5a206aebea03') // "Cupom de Desconto" tem aba própria
+    .map((c) => ({
+      id: c.id,
+      name: c.name,
+      slug: c.slug,
+      url: `${normalized.site_base_url}/categoria/${c.slug}`,
+      suggested_phrases: suggestPhrasesForCategoryName(c.name),
+    }));
+  return {
+    ...normalized,
+    available_categories,
+  };
+}
+
+// GET /api/admin/pipeline/message-category-cta
+export const getMessageCategoryCta = async (req, res) => {
+  const dbCategories = await loadActiveCategoriesForCta();
+  const raw = safeReadJson(P.msgCategoryCta, {});
+  const normalized = normalizeCategoryCta(raw, dbCategories);
+  return res.json({
+    success: true,
+    data: buildCategoryCtaResponse(normalized, dbCategories),
+  });
+};
+
+// PUT /api/admin/pipeline/message-category-cta
+// Aceita atualização parcial (toggles, fallback, cupons, mapa completo `categories`
+// ou `category_patch: { id, enabled?, phrases?, remove? }` para editar 1 categoria).
+export const setMessageCategoryCta = async (req, res) => {
+  const body = req.body || {};
+  const dbCategories = await loadActiveCategoriesForCta();
+  const current = normalizeCategoryCta(safeReadJson(P.msgCategoryCta, {}), dbCategories);
+
+  const nextCategories = { ...current.categories };
+  if (body.categories && typeof body.categories === 'object' && !Array.isArray(body.categories)) {
+    for (const k of Object.keys(nextCategories)) delete nextCategories[k];
+    for (const [id, entry] of Object.entries(body.categories)) {
+      if (!CAT_CTA_UUID_RE.test(id) || !entry || typeof entry !== 'object') continue;
+      const phrases = sanitizeCatPhrases(entry.phrases, []);
+      if (phrases.length > 0 || entry.enabled === false) {
+        nextCategories[id] = { enabled: entry.enabled !== false, phrases };
+      }
+    }
+  }
+
+  if (body.category_patch && typeof body.category_patch === 'object') {
+    const patch = body.category_patch;
+    const catId = typeof patch.id === 'string' ? patch.id.trim() : '';
+    if (!CAT_CTA_UUID_RE.test(catId)) {
+      return res.status(400).json({ success: false, error: 'Categoria selecionada inválida.' });
+    }
+    if (patch.remove === true) {
+      delete nextCategories[catId];
+    } else {
+      const prevEntry = nextCategories[catId] || { enabled: true, phrases: [] };
+      const phrases = patch.phrases !== undefined ? sanitizeCatPhrases(patch.phrases, []) : prevEntry.phrases;
+      const enabled = typeof patch.enabled === 'boolean' ? patch.enabled : prevEntry.enabled;
+      if (phrases.length === 0 && enabled !== false) {
+        delete nextCategories[catId];
+      } else {
+        nextCategories[catId] = { enabled, phrases };
+      }
+    }
+  }
+
+  if (body.fallback_path !== undefined) {
+    const cleaned = sanitizeSafePath(body.fallback_path, '');
+    if (!cleaned) {
+      return res.status(400).json({ success: false, error: 'Caminho de fallback inválido (ex.: /promocoes-do-dia).' });
+    }
+  }
+  if (body.coupon_path !== undefined) {
+    const cleaned = sanitizeSafePath(body.coupon_path, '');
+    if (!cleaned) {
+      return res.status(400).json({ success: false, error: 'Caminho de cupons inválido (ex.: /cupons).' });
+    }
+  }
+
+  const next = normalizeCategoryCta({
+    ...current,
+    telegram: typeof body.telegram === 'boolean' ? body.telegram : current.telegram,
+    whatsapp: typeof body.whatsapp === 'boolean' ? body.whatsapp : current.whatsapp,
+    fallback_enabled: typeof body.fallback_enabled === 'boolean' ? body.fallback_enabled : current.fallback_enabled,
+    fallback_link_mode: typeof body.fallback_link_mode === 'string' ? body.fallback_link_mode : current.fallback_link_mode,
+    fallback_path: body.fallback_path !== undefined ? body.fallback_path : current.fallback_path,
+    fallback_phrases: body.fallback_phrases !== undefined ? body.fallback_phrases : current.fallback_phrases,
+    coupon_enabled: typeof body.coupon_enabled === 'boolean' ? body.coupon_enabled : current.coupon_enabled,
+    coupon_path: body.coupon_path !== undefined ? body.coupon_path : current.coupon_path,
+    coupon_phrases: body.coupon_phrases !== undefined ? body.coupon_phrases : current.coupon_phrases,
+    categories: nextCategories,
+    updated_at: new Date().toISOString(),
+    updated_by: req.admin?.email || null,
+  }, dbCategories);
+
+  try {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+    const tmp = P.msgCategoryCta + '.tmp';
+    fs.writeFileSync(tmp, JSON.stringify(next, null, 2));
+    fs.renameSync(tmp, P.msgCategoryCta);
+    console.log(
+      `[PIPELINE] message-category-cta salvo: tg=${next.telegram} wa=${next.whatsapp} cats=${Object.keys(next.categories).length} por ${next.updated_by || 'admin'}`
+    );
+    return res.json({
+      success: true,
+      data: buildCategoryCtaResponse(next, dbCategories),
+    });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: 'Falha ao salvar configuração de categorias.' });
   }
 };
 
