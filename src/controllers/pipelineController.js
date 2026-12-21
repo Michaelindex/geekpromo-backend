@@ -650,6 +650,7 @@ function normalizeCategoryTemplateAliases(s) {
 // "Válido" = string não-vazia contendo todas as vars obrigatórias.
 function effectiveSegment(schemaSeg, overrideTemplate, segKey = '') {
   const def = schemaSeg?.template ?? '';
+  if (segKey === 'rodape' && overrideTemplate === '') return '';
   if (typeof overrideTemplate === 'string' && overrideTemplate.length > 0) {
     const normalized = segKey === 'categoria_cta' ? normalizeCategoryTemplateAliases(overrideTemplate) : overrideTemplate;
     const ok = (schemaSeg?.vars || []).every((v) => normalized.includes(`{${v}}`));
@@ -735,8 +736,14 @@ export const setMessageTemplates = (req, res) => {
       }
       // Igual ao default → não persiste como override.
       if (text === (segSchema.template ?? '')) continue;
-      // Texto vazio → volta ao default (não persiste).
-      if (text.trim().length === 0) continue;
+      // Texto vazio: para rodapé, persiste "" (oculta o rodapé); para os demais, volta ao default.
+      if (text.trim().length === 0) {
+        if (segKey === 'rodape') {
+          clean[typeKey] = clean[typeKey] || { segments: {} };
+          clean[typeKey].segments[segKey] = { template: '' };
+        }
+        continue;
+      }
       // Trava: precisa conter todas as variáveis obrigatórias.
       const missing = (segSchema.vars || []).filter((v) => !text.includes(`{${v}}`));
       if (missing.length > 0) {
@@ -858,9 +865,6 @@ export const previewMessageTemplate = (req, res) => {
     if ((type === 'product' || type === 'coupon') && segKey === 'amazon_prime' && instrCfg?.prime_telegram !== true && req.body?.include_prime !== true) {
       continue;
     }
-    if (segKey === 'rodape' && instrCfg?.footer_telegram === false && req.body?.include_footer !== true) {
-      continue;
-    }
     if (segKey === 'categoria_cta' && catCtaCfg?.telegram !== true && req.body?.include_category_cta !== true) {
       continue;
     }
@@ -871,6 +875,7 @@ export const previewMessageTemplate = (req, res) => {
     const savedText = overrides?.[type]?.segments?.[segKey]?.template;
     const chosen = (typeof draftText === 'string') ? draftText : savedText;
     const template = effectiveSegment(segSchema, chosen, segKey);
+    if (segKey === 'rodape' && !template.trim()) continue;
     // Só injeta as vars que o segmento declara.
     const values = {};
     for (const v of segSchema.vars || []) {
