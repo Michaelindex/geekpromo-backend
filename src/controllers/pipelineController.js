@@ -1047,9 +1047,10 @@ const CAT_CTA_DEFAULT_FALLBACK_PATH = '/promocoes-do-dia';
 const CAT_CTA_DEFAULT_COUPON_PATH = '/cupons';
 
 const CAT_CTA_DEFAULT_FALLBACK_PHRASES = [
-  '🔥 *Veja todas as ofertas que saíram hoje* 👇',
-  '🛍️ *Não é isso que você procura? Veja todas as promoções do dia* 👇',
-  '⚡ *Últimas ofertas no site, clique aqui* 👇',
+  '🔥 *Veja mais ofertas dessa categoria no site* 👇',
+  '🛍️ *Procurando outras opções? Veja todas as promoções dessa categoria* 👇',
+  '⚡ *Mais produtos parecidos em promoção, confira aqui* 👇',
+  '💥 *Compare outras ofertas relacionadas no nosso site* 👇',
 ];
 
 const CAT_CTA_DEFAULT_COUPON_PHRASES = [
