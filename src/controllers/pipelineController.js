@@ -858,6 +858,9 @@ export const previewMessageTemplate = (req, res) => {
     if ((type === 'product' || type === 'coupon') && segKey === 'amazon_prime' && instrCfg?.prime_telegram !== true && req.body?.include_prime !== true) {
       continue;
     }
+    if (segKey === 'rodape' && instrCfg?.footer_telegram === false && req.body?.include_footer !== true) {
+      continue;
+    }
     if (segKey === 'categoria_cta' && catCtaCfg?.telegram !== true && req.body?.include_category_cta !== true) {
       continue;
     }
@@ -893,6 +896,8 @@ export const getMessageInstructions = (req, res) => {
       prime_telegram: cfg?.prime_telegram === true,
       prime_whatsapp: cfg?.prime_whatsapp === true,
       prime_url: /^https?:\/\//i.test(rawUrl) ? rawUrl : DEFAULT_AMAZON_PRIME_URL,
+      footer_telegram: cfg?.footer_telegram !== false,
+      footer_whatsapp: cfg?.footer_whatsapp !== false,
       updated_at: cfg?.updated_at || null,
       updated_by: cfg?.updated_by || null,
     },
@@ -919,6 +924,8 @@ export const setMessageInstructions = (req, res) => {
     prime_telegram: typeof req.body?.prime_telegram === 'boolean' ? req.body.prime_telegram : current?.prime_telegram === true,
     prime_whatsapp: typeof req.body?.prime_whatsapp === 'boolean' ? req.body.prime_whatsapp : current?.prime_whatsapp === true,
     prime_url: primeUrl,
+    footer_telegram: typeof req.body?.footer_telegram === 'boolean' ? req.body.footer_telegram : current?.footer_telegram !== false,
+    footer_whatsapp: typeof req.body?.footer_whatsapp === 'boolean' ? req.body.footer_whatsapp : current?.footer_whatsapp !== false,
     updated_at: new Date().toISOString(),
     updated_by: req.admin?.email || null,
   };
