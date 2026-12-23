@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { requireAdmin } from '../middleware/auth.js';
+import scheduledPostRoutes from './scheduledPostRoutes.js';
 import {
   getStatus, start, stop, setMode, dryRunLog, failedLog,
   dedupSkippedLog, dedupActive, setTelegramEnabled,
@@ -18,6 +19,7 @@ const router = Router();
 
 // Todas as rotas exigem JWT admin
 router.use(requireAdmin);
+router.use('/scheduled-posts', scheduledPostRoutes);
 
 router.get('/status', getStatus);
 router.post('/start', start);

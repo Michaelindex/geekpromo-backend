@@ -1,6 +1,7 @@
 import cron from 'node-cron';
 import { runPromotionAutomation } from './jobs/promotionJobs.js';
 import Product from './models/Product.js';
+import { startPostScheduler } from './jobs/scheduledPosts.js';
 
 /**
  * SISTEMA DE AUTOMAÇÃO DE PROMOÇÕES
@@ -14,6 +15,7 @@ import Product from './models/Product.js';
 
 let isRunning = false;
 let schedulerInstance = null;
+let stopPostScheduler = null;
 let dynamicJobs = new Map(); // Armazenar jobs dinâmicos
 
 /**
@@ -43,6 +45,7 @@ export const startScheduler = () => {
     timezone: 'America/Sao_Paulo' // Fuso horário de Brasília
   });
 
+  stopPostScheduler = startPostScheduler();
   isRunning = true;
   console.log('✅ [SCHEDULER] Sistema de automação iniciado com sucesso');
   console.log('ℹ️ [SCHEDULER] Frequência: a cada 1 minuto (precisão máxima)');
@@ -59,6 +62,7 @@ export const stopScheduler = () => {
   }
 
   schedulerInstance.stop();
+  stopPostScheduler?.();
   schedulerInstance = null;
   isRunning = false;
   

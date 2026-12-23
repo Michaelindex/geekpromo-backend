@@ -75,6 +75,10 @@ export async function sendTelegramMessage(text, imageUrl = null, previewOpts = {
       reject(error);
     });
 
+    if (previewOpts.timeoutMs) {
+      req.setTimeout(previewOpts.timeoutMs, () => req.destroy(new Error('Tempo esgotado no Telegram')));
+    }
+
     req.write(payload);
     req.end();
   });

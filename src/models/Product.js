@@ -358,7 +358,7 @@ class Product {
   }
 
   // Gerar slug único
-  static async generateSlug(title, excludeId = null) {
+  static async generateSlug(title, excludeId = null, lookup = query) {
     const baseSlug = title
       .toLowerCase()
       .normalize('NFD')
@@ -377,7 +377,7 @@ class Product {
         : 'SELECT id FROM promotions WHERE slug = ?';
       
       const params = excludeId ? [slug, excludeId] : [slug];
-      const existing = await query(sql, params);
+      const existing = await lookup(sql, params);
       
       if (existing.length === 0) {
         return slug;

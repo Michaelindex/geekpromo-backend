@@ -1447,7 +1447,7 @@ export const processManualUrgent = async (req, res) => {
         'Content-Type': 'application/json',
         'x-admin-email': req.admin?.email || 'admin',
       },
-      body: JSON.stringify({ text }),
+      body: JSON.stringify({ text, campaign: req.body.campaign === true }),
       signal: AbortSignal.timeout(60_000),
     });
     const json = await upstream.json().catch(() => null);
