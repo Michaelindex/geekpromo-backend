@@ -99,14 +99,34 @@ export function nextTimes(rule, after, used = 0, count = 1) {
   return result;
 }
 
-export const tags = ['titulo', 'preco', 'codigo', 'link', 'link_cupom', 'descricao', 'instrucoes', 'loja'];
+const brl = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
+
+function readPrice(value, label) {
+  if (value == null) return null;
+  let text = String(value).trim();
+  if (typeof value === 'string' && !text) return null;
+  if (/^\d{1,3}(\.\d{3})+,\d{1,2}$/.test(text)) text = text.replaceAll('.', '');
+  const price = Number(text.replace(',', '.'));
+  check(
+    (typeof value === 'number' || typeof value === 'string') &&
+      /^\d+([,.]\d{1,2})?$/.test(text) && price >= 0.01 && price <= 99999999.99,
+    'Informe um ' + label + ' válido, com até duas casas decimais.',
+  );
+  return price;
+}
+
+export const tags = [
+  'titulo', 'preco', 'preco_normal', 'preco_desconto', 'codigo', 'link',
+  'link_cupom', 'descricao', 'instrucoes', 'loja',
+];
 export function renderPost(post, storeName = '') {
-  const price = post.price
-    ? Number(post.price).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
-    : '';
+  const normal = post.price ? brl.format(post.price) : '';
+  const discounted = post.discountPrice ? brl.format(post.discountPrice) : '';
   const values = {
     titulo: post.title,
-    preco: price,
+    preco: discounted ? `De ${normal} por ${discounted}` : normal,
+    preco_normal: normal,
+    preco_desconto: discounted,
     codigo: post.coupon,
     link: post.link,
     link_cupom: post.couponLink,
@@ -133,6 +153,7 @@ export function renderPost(post, storeName = '') {
       .trim();
   }
   return {
+    price: values.preco,
     whatsapp: render(post.message),
     telegram: render(post.telegramMessage || post.message),
     site: render(post.siteText || post.description || post.message),
@@ -166,11 +187,12 @@ export function validatePost(input) {
       'Use URLs completas com https://.',
     );
   }
-  post.price = input.price === '' || input.price == null ? null : Number(input.price);
-  check(
-    post.price === null || (post.price >= 0.01 && post.price <= 99999999.99),
-    'Informe um preço válido ou deixe em branco.',
-  );
+  post.price = readPrice(input.price, 'preço normal');
+  post.discountPrice = readPrice(input.discountPrice, 'preço com desconto');
+  if (post.discountPrice != null) {
+    check(post.price != null, 'Informe o preço normal para oferecer desconto.');
+    check(post.discountPrice < post.price, 'O preço com desconto precisa ser menor que o preço normal.');
+  }
   check(post.name && post.title, 'Preencha o nome da campanha e o título.');
   const targets = input.targets;
   check(

@@ -39,7 +39,7 @@ export async function options(query) {
     seen.add(chat);
     telegram.push({ id: output.id, name: output.name });
   }
-  const stores = await query("SELECT id,name FROM stores WHERE status='active' ORDER BY name");
+  const stores = await query('SELECT id,name FROM stores ORDER BY name');
   const categories = await query("SELECT id,name FROM categories WHERE status='active' ORDER BY name");
   return { groups, channels, telegram, stores, categories };
 }
@@ -54,7 +54,7 @@ export function prepare(post, available) {
   if (post.targets.allGroups) check(available.groups.length, 'Nenhum grupo ativo.');
   const store = available.stores.find((item) => item.id === post.storeId);
   if (post.targets.site) {
-    check(store, 'Selecione uma loja ativa.');
+    check(store, 'Selecione uma loja cadastrada.');
     check(
       post.categories.every((id) => available.categories.some((item) => item.id === id)),
       'Categoria indisponível.',
@@ -78,7 +78,7 @@ export function prepare(post, available) {
 }
 
 async function publishSite(query, post, productId, description) {
-  const [store] = await query("SELECT id FROM stores WHERE id=? AND status='active'", [post.storeId]);
+  const [store] = await query('SELECT id FROM stores WHERE id=?', [post.storeId]);
   check(store, 'Loja indisponível.');
   const [current] = productId
     ? await query('SELECT id,slug FROM promotions WHERE id=? FOR UPDATE', [productId])
@@ -95,8 +95,9 @@ async function publishSite(query, post, productId, description) {
     store_id: post.storeId,
     partner_url: post.link,
     image_url: post.image || null,
-    price_now: post.price,
-    has_discount: 0,
+    price_before: post.discountPrice != null ? post.price : null,
+    price_now: post.discountPrice ?? post.price,
+    has_discount: post.discountPrice != null ? 1 : 0,
     has_coupon: !!post.coupon,
     coupon_code: post.coupon || null,
     has_coupon_url: !!post.couponLink,
