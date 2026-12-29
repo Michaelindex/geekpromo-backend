@@ -69,7 +69,7 @@ export function geekGuardRoutes({
   router.post('/geek-guard/report', limit(6), proxy('report'));
   router.get('/admin/geek-guard/overview', requireAdmin, proxy('overview'));
   router.get('/admin/geek-guard/evidence/:id([0-9a-f-]{36})', requireAdmin, proxy('evidence'));
-  for (const action of ['review', 'rules', 'session']) {
+  for (const action of ['review', 'rules', 'session', 'analyze']) {
     router.post('/admin/geek-guard/' + action, requireAdmin, proxy(action));
   }
   return router;
