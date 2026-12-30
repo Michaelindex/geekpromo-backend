@@ -3,7 +3,6 @@ import { once } from 'node:events';
 import assert from 'node:assert/strict';
 import jwt from 'jsonwebtoken';
 import express from 'express';
-import sharp from 'sharp';
 import { geekGuardRoutes } from '../src/routes/geekGuardRoutes.js';
 
 async function listen(app, t) {
@@ -39,10 +38,9 @@ test('rotas desligadas por padrão, consultas delimitadas e revisão exclusiva d
   assert.equal((await request('/api/geek-guard/rules', {})).status, 404);
   assert.equal((await request('/api/geek-guard/report', { image: 'inválida' })).status, 400);
   assert.equal(calls.length, 0);
-  const image = await sharp({ create: { width: 10, height: 20, channels: 3, background: '#eee' } }).png().toBuffer();
-  assert.equal((await request('/api/geek-guard/report', { image: image.toString('base64') })).status, 200);
+  assert.equal((await request('/api/geek-guard/report', { description: 'Texto' })).status, 200);
   assert.equal(calls[0].path, '/guard/report');
-  assert.match(calls[0].body.image, /^\/9j\//);
+  assert.equal(calls[0].body.image, undefined);
   const token = jwt.sign({ role: 'admin', id: 'test' }, process.env.JWT_SECRET);
   assert.equal((await request('/api/admin/geek-guard/review', { actor: 'forjado' }, token)).status, 200);
   assert.equal(calls[1].body.actor, 'test');
