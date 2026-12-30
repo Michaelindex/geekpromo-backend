@@ -38,6 +38,7 @@ test('rotas desligadas por padrão, consultas delimitadas e revisão exclusiva d
   assert.equal((await request('/api/geek-guard/rules', {})).status, 404);
   assert.equal((await request('/api/geek-guard/report', { image: 'inválida' })).status, 400);
   assert.equal((await request('/api/admin/geek-guard/access', {})).status, 401);
+  assert.equal((await request('/api/admin/geek-guard/connections')).status, 401);
   assert.equal(calls.length, 0);
   assert.equal((await request('/api/geek-guard/report', { description: 'Texto' })).status, 200);
   assert.equal(calls[0].path, '/guard/report');

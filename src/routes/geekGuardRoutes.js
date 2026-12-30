@@ -47,6 +47,7 @@ export function geekGuardRoutes({
 
   router.post('/geek-guard/verify', limit(60), proxy('verify'));
   router.post('/geek-guard/report', limit(6), proxy('report'));
+  router.get('/admin/geek-guard/connections', requireAdmin, proxy('connections'));
   router.get('/admin/geek-guard/overview', requireAdmin, proxy('overview'));
   for (const action of ['review', 'rules', 'session', 'access', 'analyze']) {
     router.post('/admin/geek-guard/' + action, requireAdmin, proxy(action));
