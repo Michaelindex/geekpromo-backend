@@ -19,6 +19,7 @@ function limit(max) {
 
 export function geekGuardRoutes({
   mode = process.env.GEEK_GUARD_MODE,
+  publicRoutes = true,
   base = process.env.GEEKAUTO_WHATSAPP_URL || 'http://127.0.0.1:3011',
 } = {}) {
   const router = Router();
@@ -45,8 +46,10 @@ export function geekGuardRoutes({
     };
   }
 
-  router.post('/geek-guard/verify', limit(60), proxy('verify'));
-  router.post('/geek-guard/report', limit(6), proxy('report'));
+  if (publicRoutes) {
+    router.post('/geek-guard/verify', limit(60), proxy('verify'));
+    router.post('/geek-guard/report', limit(6), proxy('report'));
+  }
   router.get('/admin/geek-guard/connections', requireAdmin, proxy('connections'));
   router.get('/admin/geek-guard/overview', requireAdmin, proxy('overview'));
   for (const action of ['review', 'rules', 'session', 'access', 'analyze']) {

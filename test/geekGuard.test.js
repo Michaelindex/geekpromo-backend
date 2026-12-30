@@ -24,6 +24,7 @@ test('rotas desligadas por padrão, consultas delimitadas e revisão exclusiva d
   const base = await listen(upstream, t);
   const app = express();
   app.use(express.json());
+  app.use('/private', geekGuardRoutes({ mode: 'shadow', base, publicRoutes: false }));
   app.use('/off', geekGuardRoutes({ mode: 'off', base }));
   app.use('/api', geekGuardRoutes({ mode: 'shadow', base }));
   const host = await listen(app, t);
@@ -39,6 +40,8 @@ test('rotas desligadas por padrão, consultas delimitadas e revisão exclusiva d
   assert.equal((await request('/api/geek-guard/report', { image: 'inválida' })).status, 400);
   assert.equal((await request('/api/admin/geek-guard/access', {})).status, 401);
   assert.equal((await request('/api/admin/geek-guard/connections')).status, 401);
+  assert.equal((await request('/private/geek-guard/report', {})).status, 404);
+  assert.equal((await request('/private/admin/geek-guard/connections')).status, 401);
   assert.equal(calls.length, 0);
   assert.equal((await request('/api/geek-guard/report', { description: 'Texto' })).status, 200);
   assert.equal(calls[0].path, '/guard/report');
